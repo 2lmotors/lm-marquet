@@ -74,6 +74,7 @@ const STORE_CATEGORIES: { id: MerchantCategory; label: string }[] = [
 const HISTORY_STORAGE_KEY = 'lm_marquet_history_v1';
 const SAVED_STORAGE_KEY = 'lm_marquet_saved_v1';
 const API_KEY_STORAGE_KEY = 'lm_marquet_serpapi_key_v1';
+const SERPER_KEY_STORAGE_KEY = 'lm_marquet_serper_key_v1';
 const GEMINI_KEY_STORAGE_KEY = 'lm_marquet_gemini_key_v1';
 const PAGE_SIZE = 20;
 
@@ -168,9 +169,6 @@ export default function App() {
   const [selectedCountries, setSelectedCountries] = useState<CountryCode[]>([
     'CH',
     'FR',
-    'DE',
-    'IT',
-    'AT',
   ]);
   const [promoOnly, setPromoOnly] = useState(false);
   const [storeCategory, setStoreCategory] = useState<MerchantCategory>('all');
@@ -210,6 +208,13 @@ export default function App() {
       return '';
     }
   });
+  const [serperKey, setSerperKey] = useState<string>(() => {
+    try {
+      return localStorage.getItem(SERPER_KEY_STORAGE_KEY) || '';
+    } catch {
+      return '';
+    }
+  });
   const [geminiKey, setGeminiKey] = useState<string>(() => {
     try {
       return localStorage.getItem(GEMINI_KEY_STORAGE_KEY) || '';
@@ -219,6 +224,7 @@ export default function App() {
   });
   const [showKeyModal, setShowKeyModal] = useState(false);
   const [keyDraft, setKeyDraft] = useState(serpApiKey);
+  const [serperDraft, setSerperDraft] = useState(serperKey);
   const [geminiDraft, setGeminiDraft] = useState(geminiKey);
   const [showSavedDrawer, setShowSavedDrawer] = useState(false);
 
@@ -292,7 +298,8 @@ export default function App() {
     onlyPromo = promoOnly,
     sortMode = sort,
     customKey = serpApiKey,
-    isNewSearch = true
+    isNewSearch = true,
+    customSerperKey = serperKey
   ) => {
     const cleanQ = targetQuery.trim();
     if (!cleanQ) return;
@@ -316,6 +323,9 @@ export default function App() {
       const headers: Record<string, string> = {};
       if (customKey.trim()) {
         headers['x-serpapi-key'] = customKey.trim();
+      }
+      if (customSerperKey.trim()) {
+        headers['x-serper-key'] = customSerperKey.trim();
       }
       const res = await fetch(`/api/search?${params.toString()}`, { headers });
       const json = (await res.json()) as SearchResponse & { error?: string };
@@ -349,7 +359,14 @@ export default function App() {
       .then((r) => r.json())
       .then((h) => {
         if (h?.fx) setFxInfo(h.fx);
-        setServerLive(Boolean(h?.serpapiConfigured || h?.ebayConfigured || h?.aliexpressConfigured));
+        setServerLive(
+          Boolean(
+            h?.serpapiConfigured ||
+              h?.serperConfigured ||
+              h?.ebayConfigured ||
+              h?.aliexpressConfigured
+          )
+        );
       })
       .catch(() => {});
 
@@ -654,14 +671,17 @@ export default function App() {
   const handleSaveApiKey = (e: React.FormEvent) => {
     e.preventDefault();
     const cleaned = keyDraft.trim();
+    const cleanedSerper = serperDraft.trim();
     const cleanedGem = geminiDraft.trim();
     setSerpApiKey(cleaned);
+    setSerperKey(cleanedSerper);
     setGeminiKey(cleanedGem);
     localStorage.setItem(API_KEY_STORAGE_KEY, cleaned);
+    localStorage.setItem(SERPER_KEY_STORAGE_KEY, cleanedSerper);
     localStorage.setItem(GEMINI_KEY_STORAGE_KEY, cleanedGem);
     setShowKeyModal(false);
     if (query.trim()) {
-      void runSearch(query, selectedCountries, promoOnly, sort, cleaned, false);
+      void runSearch(query, selectedCountries, promoOnly, sort, cleaned, false, cleanedSerper);
     }
   };
 
@@ -716,14 +736,15 @@ export default function App() {
             <Bookmark size={15} color="#fbbf24" /> Favoris ({savedOffers.length})
           </button>
           <button
-            className={`btn ${serpApiKey ? 'btn-active' : ''}`}
+            className={`btn ${serpApiKey || serperKey ? 'btn-active' : ''}`}
             onClick={() => {
               setKeyDraft(serpApiKey);
+              setSerperDraft(serperKey);
               setGeminiDraft(geminiKey);
               setShowKeyModal(true);
             }}
           >
-            <KeyRound size={15} /> {serpApiKey ? 'Clés Live / IA' : 'Activer Prix Live'}
+            <KeyRound size={15} /> {serpApiKey || serperKey ? 'Clés Live / IA' : 'Activer Prix Live'}
           </button>
         </div>
       </header>
@@ -1249,7 +1270,7 @@ export default function App() {
           {data.errors &&
             data.errors.length > 0 &&
             (data.offers.length === 0 ||
-              data.errors.some((e) => /401|403|invalid api key/i.test(e))) && (
+              data.errors.some((e) => /401|403|429|invalid api key|out of searches/i.test(e))) && (
               <div
                 className="demo-banner"
                 style={{
@@ -1257,10 +1278,28 @@ export default function App() {
                   background: 'rgba(245, 158, 11, 0.12)',
                   borderColor: 'rgba(245, 158, 11, 0.35)',
                   color: '#fde68a',
-                  fontSize: '0.8rem',
+                  fontSize: '0.82rem',
                 }}
               >
-                <span>⚠️ Source partiellement indisponible : {data.errors[0]}</span>
+                <span>
+                  {data.errors.some((e) => /429|out of searches/i.test(e))
+                    ? '⚠️ Quota gratuit SerpApi épuisé (eBay & les 112 liens directs restent actifs). Ajoutez une clé Serper.dev gratuite (2 500 recherches) ou une nouvelle clé SerpApi.'
+                    : `⚠️ Source partiellement indisponible : ${data.errors[0]}`}
+                </span>
+                {data.errors.some((e) => /429|out of searches|401|invalid api key/i.test(e)) && (
+                  <button
+                    type="button"
+                    className="btn btn-active"
+                    onClick={() => {
+                      setKeyDraft(serpApiKey);
+                      setSerperDraft(serperKey);
+                      setGeminiDraft(geminiKey);
+                      setShowKeyModal(true);
+                    }}
+                  >
+                    <KeyRound size={14} /> Configurer une clé gratuite
+                  </button>
+                )}
               </div>
             )}
 
@@ -1542,6 +1581,17 @@ export default function App() {
               <strong>Autriche (AT)</strong> afin de récupérer les vrais prix et promotions d’Amazon, AliExpress, Galaxus, Digitec, Brack, Fnac, MediaMarkt, etc.
             </p>
             <form onSubmit={handleSaveApiKey} style={{ display: 'grid', gap: 12 }}>
+              <label style={{ fontSize: '0.78rem', color: '#34d399', fontWeight: 700 }}>
+                Clé Serper.dev (Recommandée — 2 500 recherches Google Shopping gratuites sur serper.dev)
+              </label>
+              <input
+                type="password"
+                className="search-input"
+                style={{ paddingLeft: 14 }}
+                value={serperDraft}
+                onChange={(e) => setSerperDraft(e.target.value)}
+                placeholder="Collez votre clé Serper.dev ici (utilisée automatiquement si SerpApi est épuisé)"
+              />
               <label style={{ fontSize: '0.78rem', color: '#cbd5e1', fontWeight: 700 }}>
                 Clé SerpApi (Prix Google Shopping Live CH / FR / DE / IT / AT)
               </label>
@@ -1570,14 +1620,17 @@ export default function App() {
                   className="btn"
                   onClick={() => {
                     setKeyDraft('');
+                    setSerperDraft('');
                     setGeminiDraft('');
                     setSerpApiKey('');
+                    setSerperKey('');
                     setGeminiKey('');
                     localStorage.removeItem(API_KEY_STORAGE_KEY);
+                    localStorage.removeItem(SERPER_KEY_STORAGE_KEY);
                     localStorage.removeItem(GEMINI_KEY_STORAGE_KEY);
                     setShowKeyModal(false);
                     if (query.trim()) {
-                      void runSearch(query, selectedCountries, promoOnly, sort, '', false);
+                      void runSearch(query, selectedCountries, promoOnly, sort, '', false, '');
                     }
                   }}
                 >

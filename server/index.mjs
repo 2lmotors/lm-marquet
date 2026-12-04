@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { getExchangeRates } from './providers/fx.mjs';
 import { buildDirectMerchantLinks, COUNTRIES, MERCHANTS } from './providers/merchants.mjs';
 import { resolveDirectOfferUrl, searchOffers } from './providers/serpapi.mjs';
+import { searchSerperOffers } from './providers/serper.mjs';
 import { searchEbayOffers } from './providers/ebay.mjs';
 import { searchAliExpressOffers } from './providers/aliexpress.mjs';
 import { analyzeWithAi } from './providers/aiAssistant.mjs';
@@ -112,6 +113,7 @@ const server = http.createServer(async (req, res) => {
     sendJson(res, 200, {
       ok: true,
       serpapiConfigured: Boolean(process.env.SERPAPI_KEY),
+      serperConfigured: Boolean(process.env.SERPER_API_KEY),
       ebayConfigured: Boolean(process.env.EBAY_CLIENT_ID && process.env.EBAY_CLIENT_SECRET),
       aliexpressConfigured: Boolean(process.env.ALIEXPRESS_APP_KEY && process.env.ALIEXPRESS_APP_SECRET),
       aiVisionConfigured: Boolean(process.env.GEMINI_API_KEY || process.env.OPENAI_API_KEY),
@@ -222,16 +224,20 @@ const server = http.createServer(async (req, res) => {
     const sort = url.searchParams.get('sort') || 'total_asc';
     const headerKey = String(req.headers['x-serpapi-key'] || '').trim();
     const apiKey = headerKey || process.env.SERPAPI_KEY || '';
+    const serperHeaderKey = String(req.headers['x-serper-key'] || '').trim();
+    const serperKey = serperHeaderKey || process.env.SERPER_API_KEY || '';
 
     try {
       const fx = await getExchangeRates();
       const [serpRes, ebayRes, aliRes] = await Promise.all([
-        searchOffers({
-          query,
-          countries,
-          apiKey,
-          rates: fx,
-        }),
+        apiKey || !serperKey
+          ? searchOffers({
+              query,
+              countries,
+              apiKey,
+              rates: fx,
+            })
+          : Promise.resolve({ mode: 'demo', offers: [], errors: [] }),
         searchEbayOffers({
           query,
           countries,
@@ -247,15 +253,32 @@ const server = http.createServer(async (req, res) => {
         }),
       ]);
 
+      let serperRes = { enabled: false, offers: [], errors: [] };
+      const serpFailedOrEmpty = serpRes.mode !== 'live' || serpRes.offers.length === 0;
+      if (serperKey && serpFailedOrEmpty) {
+        serperRes = await searchSerperOffers({
+          query,
+          countries,
+          apiKey: serperKey,
+          rates: fx,
+        });
+      }
+
       const hasAnyLiveSource =
-        serpRes.mode === 'live' || ebayRes.enabled || aliRes.enabled;
+        serpRes.mode === 'live' || serperRes.enabled || ebayRes.enabled || aliRes.enabled;
       const liveCombined = [
         ...(serpRes.mode === 'live' ? serpRes.offers : []),
+        ...serperRes.offers,
         ...ebayRes.offers,
         ...aliRes.offers,
       ];
       let offers = hasAnyLiveSource ? liveCombined : serpRes.offers;
-      const errors = [...serpRes.errors, ...ebayRes.errors, ...aliRes.errors];
+      const errors = [
+        ...(serperRes.offers.length > 0 ? [] : serpRes.errors),
+        ...serperRes.errors,
+        ...ebayRes.errors,
+        ...aliRes.errors,
+      ];
 
       // Déduplique les annonces identiques multi-pays (même itemId eBay ou même marchand + titre + prix)
       const dedupedMap = new Map();
