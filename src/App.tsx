@@ -77,6 +77,79 @@ const API_KEY_STORAGE_KEY = 'lm_marquet_serpapi_key_v1';
 const GEMINI_KEY_STORAGE_KEY = 'lm_marquet_gemini_key_v1';
 const PAGE_SIZE = 20;
 
+const STOP_WORDS = new Set([
+  'pour',
+  'avec',
+  'sans',
+  'dans',
+  'chez',
+  'sur',
+  'une',
+  'des',
+  'les',
+  'femme',
+  'homme',
+  'enfant',
+  'prix',
+  'meilleur',
+  'promo',
+  'marque',
+  'bicolore',
+  'elegant',
+  'élégant',
+  'trouve',
+  'moi',
+]);
+
+function findBestPhotoMatch(
+  offers: ProductOffer[],
+  queryText: string,
+  aiAnalysis: AiAnalysisResult | null
+): { offer: ProductOffer; rank: number; score: number } | null {
+  if (!offers.length) return null;
+  const sourceText = [
+    aiAnalysis?.optimizedQuery || '',
+    aiAnalysis?.summary || '',
+    queryText || '',
+  ]
+    .join(' ')
+    .trim();
+  if (!sourceText) return null;
+
+  const rawTokens = sourceText
+    .replace(/[^\p{L}\p{N}\s-]/gu, ' ')
+    .split(/\s+/)
+    .filter((t) => t.length >= 3 && !STOP_WORDS.has(t.toLowerCase()));
+
+  const brandTokens = Array.from(
+    new Set(rawTokens.filter((t) => /^[A-ZÀ-Ý0-9]/.test(t)).map((t) => t.toLowerCase()))
+  );
+  const allTokens = Array.from(new Set(rawTokens.map((t) => t.toLowerCase())));
+  const codes = (aiAnalysis?.detectedCodes || []).map((c) => c.toLowerCase());
+
+  if (!allTokens.length && !codes.length) return null;
+
+  let best: { offer: ProductOffer; rank: number; score: number } | null = null;
+  offers.forEach((offer, idx) => {
+    const hay = `${offer.title} ${offer.merchant}`.toLowerCase();
+    let score = 0;
+    for (const code of codes) {
+      if (hay.includes(code)) score += 10;
+    }
+    for (const bt of brandTokens) {
+      if (hay.includes(bt)) score += 4;
+    }
+    for (const tk of allTokens) {
+      if (hay.includes(tk)) score += 1.5;
+    }
+    if (score > 0 && (!best || score > best.score)) {
+      best = { offer, rank: idx + 1, score };
+    }
+  });
+
+  return best;
+}
+
 function getPaginationItems(currentPage: number, totalPages: number): (number | 'ellipsis')[] {
   if (totalPages <= 7) {
     return Array.from({ length: totalPages }, (_, i) => i + 1);
@@ -334,6 +407,10 @@ export default function App() {
   };
 
   const bestOffer = useMemo(() => (data?.offers.length ? data.offers[0] : null), [data]);
+  const photoMatch = useMemo(() => {
+    if (!data || (!aiImagePreview && !aiAnalysis)) return null;
+    return findBestPhotoMatch(data.offers, data.query, aiAnalysis);
+  }, [data, aiImagePreview, aiAnalysis]);
   const totalPages = useMemo(
     () => (data ? Math.max(1, Math.ceil(data.offers.length / PAGE_SIZE)) : 1),
     [data]
@@ -464,6 +541,13 @@ export default function App() {
       });
       const result = (await res.json()) as AiAnalysisResult;
       setAiAnalysis(result);
+      if (imageDataUrl && !barcode && !ocrText) {
+        setAiStatusNote(
+          result.mode === 'gemini-vision'
+            ? 'Photo analysée par Vision IA.'
+            : null
+        );
+      }
       if (result.detectedCategory) {
         setStoreCategory(result.detectedCategory);
       }
@@ -1010,6 +1094,82 @@ export default function App() {
         </section>
       )}
 
+      {/* PRODUIT IDENTIFIÉ PAR PHOTO / VISION IA (AVEC SA POSITION AU COMPARATIF) */}
+      {photoMatch && (
+        <section
+          className="best-offer-card"
+          style={{
+            borderColor: 'rgba(192, 132, 252, 0.55)',
+            background: 'linear-gradient(135deg, rgba(88, 28, 135, 0.25), rgba(15, 23, 42, 0.92))',
+          }}
+        >
+          <div className="offer-thumb">
+            {photoMatch.offer.thumbnail ? (
+              <img src={photoMatch.offer.thumbnail} alt={photoMatch.offer.title} className="offer-thumb" />
+            ) : (
+              <Sparkles size={28} color="#c084fc" />
+            )}
+          </div>
+
+          <div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginBottom: 4 }}>
+              <span
+                style={{
+                  background: '#c084fc',
+                  color: '#0f172a',
+                  padding: '2px 10px',
+                  borderRadius: 999,
+                  fontSize: '0.72rem',
+                  fontWeight: 900,
+                }}
+              >
+                🎯 PRODUIT IDENTIFIÉ • POSITION #{photoMatch.rank} / {data?.count} AU COMPARATIF PRIX
+              </span>
+              <span style={{ fontSize: '0.8rem', color: '#cbd5e1', fontWeight: 600 }}>
+                {photoMatch.offer.countryFlag} {photoMatch.offer.merchant} ({photoMatch.offer.countryName})
+              </span>
+            </div>
+            <div style={{ fontSize: '1.05rem', fontWeight: 800, marginBottom: 4 }}>
+              {photoMatch.offer.title}
+            </div>
+            <div style={{ fontSize: '0.8rem', color: '#cbd5e1' }}>
+              Affiché : {photoMatch.offer.originalPrice} {photoMatch.offer.originalCurrency} • Livraison :{' '}
+              {photoMatch.offer.shippingText} • TVA CH estimée :{' '}
+              {photoMatch.offer.estimatedVatChf > 0
+                ? `+${photoMatch.offer.estimatedVatChf.toFixed(2)} CHF`
+                : '0.00 CHF'}
+            </div>
+          </div>
+
+          <div style={{ textAlign: 'right', display: 'flex', flexDirection: 'column', gap: 8, alignItems: 'flex-end' }}>
+            <div>
+              <div style={{ fontSize: '0.72rem', color: '#94a3b8' }}>Total estimé rendu Suisse</div>
+              <div style={{ fontSize: '1.55rem', fontWeight: 900, color: '#e9d5ff' }}>
+                {formatMoney(photoMatch.offer.totalChf)}
+              </div>
+            </div>
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+              <button
+                type="button"
+                className="btn"
+                onClick={() => handlePageChange(Math.ceil(photoMatch.rank / PAGE_SIZE))}
+              >
+                Voir à sa place (#{photoMatch.rank})
+              </button>
+              <a
+                href={photoMatch.offer.link}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="btn btn-primary"
+                style={{ padding: '10px 16px' }}
+              >
+                Aller sur {photoMatch.offer.merchant} <ExternalLink size={15} />
+              </a>
+            </div>
+          </div>
+        </section>
+      )}
+
       {/* MEILLEURE OFFRE */}
       {bestOffer && (
         <section className="best-offer-card">
@@ -1135,6 +1295,23 @@ export default function App() {
                       <span style={{ fontWeight: 800, color: '#7dd3fc', fontSize: '0.84rem' }}>
                         {offer.countryFlag} {offer.merchant}
                       </span>
+                      {photoMatch && globalRank === photoMatch.rank && (
+                        <span
+                          style={{
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: 4,
+                            background: 'rgba(192, 132, 252, 0.22)',
+                            color: '#e9d5ff',
+                            padding: '1px 8px',
+                            borderRadius: 999,
+                            fontSize: '0.7rem',
+                            fontWeight: 800,
+                          }}
+                        >
+                          🎯 Produit photo (#{photoMatch.rank})
+                        </span>
+                      )}
                       {offer.promoTag && (
                         <span
                           style={{

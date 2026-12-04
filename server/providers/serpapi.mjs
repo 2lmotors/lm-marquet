@@ -26,41 +26,43 @@ export async function resolveDirectOfferUrl({ token, merchant, title, country, a
       return cached.url;
     }
 
-    try {
-      const params = new URLSearchParams({
-        engine: 'google_immersive_product',
-        page_token: token,
-        api_key: apiKey,
-      });
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 7000);
-      const res = await fetch(`https://serpapi.com/search.json?${params.toString()}`, {
-        signal: controller.signal,
-      });
-      clearTimeout(timer);
-
-      if (res.ok) {
-        const data = await res.json();
-        const stores = Array.isArray(data?.product_results?.stores)
-          ? data.product_results.stores
-          : [];
-        const matched = stores.find((s) => {
-          const sName = String(s?.name || '').toLowerCase();
-          return (
-            s?.link &&
-            sName &&
-            mLower &&
-            (sName.includes(mLower) || mLower.includes(sName))
-          );
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        const params = new URLSearchParams({
+          engine: 'google_immersive_product',
+          page_token: token,
+          api_key: apiKey,
         });
-        const chosenLink = matched?.link || stores.find((s) => s?.link)?.link;
-        if (chosenLink) {
-          IMMERSIVE_CACHE.set(cacheKey, { ts: Date.now(), url: chosenLink });
-          return chosenLink;
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 15000);
+        const res = await fetch(`https://serpapi.com/search.json?${params.toString()}`, {
+          signal: controller.signal,
+        });
+        clearTimeout(timer);
+
+        if (res.ok) {
+          const data = await res.json();
+          const stores = Array.isArray(data?.product_results?.stores)
+            ? data.product_results.stores
+            : [];
+          const matched = stores.find((s) => {
+            const sName = String(s?.name || '').toLowerCase();
+            return (
+              s?.link &&
+              sName &&
+              mLower &&
+              (sName.includes(mLower) || mLower.includes(sName))
+            );
+          });
+          const chosenLink = matched?.link || stores.find((s) => s?.link)?.link;
+          if (chosenLink) {
+            IMMERSIVE_CACHE.set(cacheKey, { ts: Date.now(), url: chosenLink });
+            return chosenLink;
+          }
         }
+      } catch {
+        // Nouvelle tentative rapide si timeout transitoire au 1er clic
       }
-    } catch {
-      // Poursuit vers les fallbacks propres
     }
   }
 
