@@ -78,6 +78,25 @@ const SERPER_KEY_STORAGE_KEY = 'lm_marquet_serper_key_v1';
 const GEMINI_KEY_STORAGE_KEY = 'lm_marquet_gemini_key_v1';
 const PAGE_SIZE = 20;
 
+interface ApiQuotaItem {
+  configured: boolean;
+  remaining: number | null;
+  total: number | null;
+  used: number;
+  unit?: string;
+  source?: string;
+  error?: string;
+}
+
+interface ApiQuotasState {
+  updatedAt?: string;
+  serpapi: ApiQuotaItem;
+  serper: ApiQuotaItem;
+  ebay: ApiQuotaItem;
+  gemini: ApiQuotaItem;
+  aliexpress: ApiQuotaItem;
+}
+
 const STOP_WORDS = new Set([
   'pour',
   'avec',
@@ -181,6 +200,7 @@ export default function App() {
   const [baseMerchants, setBaseMerchants] = useState<DirectMerchantLink[]>([]);
   const [fxInfo, setFxInfo] = useState<ExchangeRates | null>(null);
   const [serverLive, setServerLive] = useState<boolean>(false);
+  const [quotas, setQuotas] = useState<ApiQuotasState | null>(null);
   const [currentPage, setCurrentPage] = useState<number>(1);
 
   const [history, setHistory] = useState<string[]>(() => {
@@ -251,6 +271,26 @@ export default function App() {
       }
       return [snapshot, ...prev].slice(0, 12);
     });
+  };
+
+  const refreshQuotas = async (
+    sApi = serpApiKey,
+    sSerper = serperKey,
+    sGemini = geminiKey
+  ) => {
+    try {
+      const headers: Record<string, string> = {};
+      if (sApi.trim()) headers['x-serpapi-key'] = sApi.trim();
+      if (sSerper.trim()) headers['x-serper-key'] = sSerper.trim();
+      if (sGemini.trim()) headers['x-gemini-key'] = sGemini.trim();
+      const res = await fetch('/api/quotas', { headers });
+      if (res.ok) {
+        const q = (await res.json()) as ApiQuotasState;
+        setQuotas(q);
+      }
+    } catch {
+      // Ignore transient quota fetch error
+    }
   };
 
   const handleGoBackComparison = () => {
@@ -335,6 +375,7 @@ export default function App() {
       setData(json);
       setCurrentPage(1);
       setFxInfo(json.fx);
+      void refreshQuotas(customKey, customSerperKey, geminiKey);
 
       setHistory((prev) => {
         const next = [cleanQ, ...prev.filter((h) => h.toLowerCase() !== cleanQ.toLowerCase())].slice(
@@ -376,6 +417,8 @@ export default function App() {
         if (Array.isArray(m?.merchants)) setBaseMerchants(m.merchants);
       })
       .catch(() => {});
+
+    void refreshQuotas();
   }, []);
 
   // Rafraîchit la liste de connecteurs directs selon les pays cochés même quand le comparatif est vide
@@ -580,6 +623,7 @@ export default function App() {
       setAiStatusNote('Impossible de contacter l’assistant IA du serveur.');
     } finally {
       setAiAnalyzing(false);
+      void refreshQuotas();
     }
   };
 
@@ -680,6 +724,7 @@ export default function App() {
     localStorage.setItem(SERPER_KEY_STORAGE_KEY, cleanedSerper);
     localStorage.setItem(GEMINI_KEY_STORAGE_KEY, cleanedGem);
     setShowKeyModal(false);
+    void refreshQuotas(cleaned, cleanedSerper, cleanedGem);
     if (query.trim()) {
       void runSearch(query, selectedCountries, promoOnly, sort, cleaned, false, cleanedSerper);
     }
@@ -748,6 +793,119 @@ export default function App() {
           </button>
         </div>
       </header>
+
+      {/* COMPTEURS DE REQUÊTES PAR API */}
+      {quotas && (
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: 8,
+            flexWrap: 'wrap',
+            marginBottom: 14,
+            padding: '8px 12px',
+            borderRadius: 12,
+            background: 'rgba(15, 23, 42, 0.72)',
+            border: '1px solid var(--panel-border)',
+            fontSize: '0.76rem',
+          }}
+        >
+          <span style={{ color: 'var(--muted)', fontWeight: 700, marginRight: 2 }}>
+            Compteurs API :
+          </span>
+          {(
+            [
+              { key: 'serper', label: 'Serper.dev', item: quotas.serper },
+              { key: 'serpapi', label: 'SerpApi', item: quotas.serpapi },
+              { key: 'ebay', label: 'eBay', item: quotas.ebay },
+              { key: 'gemini', label: 'Gemini IA', item: quotas.gemini },
+              ...(quotas.aliexpress.configured
+                ? [{ key: 'aliexpress', label: 'AliExpress', item: quotas.aliexpress }]
+                : []),
+            ] as const
+          ).map(({ key, label, item }) => {
+            const isOut = item.configured && item.remaining === 0;
+            const isLow =
+              item.configured &&
+              item.remaining !== null &&
+              item.remaining > 0 &&
+              item.remaining <= 25;
+            const borderColor = !item.configured
+              ? 'rgba(148, 163, 184, 0.2)'
+              : isOut
+              ? 'rgba(244, 63, 94, 0.55)'
+              : isLow
+              ? 'rgba(245, 158, 11, 0.55)'
+              : 'rgba(16, 185, 129, 0.45)';
+            const textColor = !item.configured
+              ? '#94a3b8'
+              : isOut
+              ? '#fda4af'
+              : isLow
+              ? '#fde68a'
+              : '#6ee7b7';
+
+            let valueLabel = 'Non configurée';
+            if (item.configured) {
+              if (item.remaining !== null && item.total !== null) {
+                valueLabel = `${item.remaining} / ${item.total}${item.unit ? ` (${item.unit})` : ''}`;
+              } else if (item.remaining !== null) {
+                valueLabel = `${item.remaining} rest.${item.unit ? ` (${item.unit})` : ''}`;
+              } else {
+                valueLabel = `${item.used} util.${item.unit ? ` (${item.unit})` : ''}`;
+              }
+            }
+
+            return (
+              <button
+                key={key}
+                type="button"
+                onClick={() => {
+                  setKeyDraft(serpApiKey);
+                  setSerperDraft(serperKey);
+                  setGeminiDraft(geminiKey);
+                  setShowKeyModal(true);
+                }}
+                title={`Cliquer pour configurer ${label}`}
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 6,
+                  padding: '4px 10px',
+                  borderRadius: 999,
+                  background: 'rgba(15, 23, 42, 0.9)',
+                  border: `1px solid ${borderColor}`,
+                  color: textColor,
+                  cursor: 'pointer',
+                  fontSize: '0.75rem',
+                  fontWeight: 700,
+                }}
+              >
+                <span style={{ color: '#e2e8f0' }}>{label} :</span>
+                <span>{valueLabel}</span>
+              </button>
+            );
+          })}
+          <button
+            type="button"
+            onClick={() => void refreshQuotas()}
+            title="Actualiser les compteurs API"
+            style={{
+              marginLeft: 'auto',
+              background: 'transparent',
+              border: 'none',
+              color: '#94a3b8',
+              cursor: 'pointer',
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: 4,
+              fontSize: '0.74rem',
+            }}
+          >
+            <RefreshCw size={12} /> Actualiser
+          </button>
+        </div>
+      )}
 
       {/* BARRE DE RECHERCHE UNIVERSELLE */}
       <section ref={searchSectionRef} id="search-top" className="search-hero">

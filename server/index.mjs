@@ -10,6 +10,7 @@ import { searchSerperOffers } from './providers/serper.mjs';
 import { searchEbayOffers } from './providers/ebay.mjs';
 import { searchAliExpressOffers } from './providers/aliexpress.mjs';
 import { analyzeWithAi } from './providers/aiAssistant.mjs';
+import { getApiQuotas, invalidateQuotaCache, recordApiCall } from './providers/quotas.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -108,6 +109,21 @@ const server = http.createServer(async (req, res) => {
 
   const url = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`);
 
+  if (req.method === 'GET' && url.pathname === '/api/quotas') {
+    const serpapiKey = String(req.headers['x-serpapi-key'] || '').trim() || process.env.SERPAPI_KEY || '';
+    const serperKey = String(req.headers['x-serper-key'] || '').trim() || process.env.SERPER_API_KEY || '';
+    const geminiKey = String(req.headers['x-gemini-key'] || '').trim() || process.env.GEMINI_API_KEY || '';
+    const quotas = await getApiQuotas({
+      serpapiKey,
+      serperKey,
+      ebayConfigured: Boolean(process.env.EBAY_CLIENT_ID && process.env.EBAY_CLIENT_SECRET),
+      geminiConfigured: Boolean(geminiKey),
+      aliexpressConfigured: Boolean(process.env.ALIEXPRESS_APP_KEY && process.env.ALIEXPRESS_APP_SECRET),
+    });
+    sendJson(res, 200, quotas);
+    return;
+  }
+
   if (req.method === 'GET' && url.pathname === '/api/health') {
     const fx = await getExchangeRates();
     sendJson(res, 200, {
@@ -153,6 +169,7 @@ const server = http.createServer(async (req, res) => {
       const openaiKey =
         String(req.headers['x-openai-key'] || '').trim() || process.env.OPENAI_API_KEY || '';
 
+      if (geminiKey) recordApiCall('gemini', 1);
       const analysis = await analyzeWithAi({
         text: body.text || '',
         ocrText: body.ocrText || '',
@@ -253,9 +270,18 @@ const server = http.createServer(async (req, res) => {
         }),
       ]);
 
+      if (apiKey) recordApiCall('serpapi', countries.length);
+      if (process.env.EBAY_CLIENT_ID && process.env.EBAY_CLIENT_SECRET) {
+        recordApiCall('ebay', countries.length);
+      }
+      if (process.env.ALIEXPRESS_APP_KEY && process.env.ALIEXPRESS_APP_SECRET) {
+        recordApiCall('aliexpress', 1);
+      }
+
       let serperRes = { enabled: false, offers: [], errors: [] };
       const serpFailedOrEmpty = serpRes.mode !== 'live' || serpRes.offers.length === 0;
       if (serperKey && serpFailedOrEmpty) {
+        recordApiCall('serper', countries.length);
         serperRes = await searchSerperOffers({
           query,
           countries,
@@ -263,6 +289,7 @@ const server = http.createServer(async (req, res) => {
           rates: fx,
         });
       }
+      invalidateQuotaCache();
 
       const hasAnyLiveSource =
         serpRes.mode === 'live' || serperRes.enabled || ebayRes.enabled || aliRes.enabled;
