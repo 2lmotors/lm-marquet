@@ -128,7 +128,7 @@ async function queryCountryGoogleShopping({ query, country, apiKey, rates }) {
   });
 
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 9000);
+  const timer = setTimeout(() => controller.abort(), 16000);
   const res = await fetch(`https://serpapi.com/search.json?${params.toString()}`, {
     signal: controller.signal,
   });

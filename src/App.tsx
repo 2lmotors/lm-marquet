@@ -396,10 +396,21 @@ export default function App() {
       const worker = await createWorker('fra+eng');
       const result = await worker.recognize(dataUrl);
       await worker.terminate();
-      return String(result?.data?.text || '')
+
+      const confidence = Number(result?.data?.confidence ?? 0);
+      const cleaned = String(result?.data?.text || '')
+        .replace(/[^\p{L}\p{N}\s\-./]/gu, ' ')
         .replace(/\s+/g, ' ')
-        .trim()
-        .slice(0, 450);
+        .trim();
+
+      if (!cleaned || confidence < 58) return '';
+      const nonSpace = cleaned.replace(/\s+/g, '');
+      const alnum = cleaned.replace(/[^A-Za-zÀ-ÿ0-9]/g, '');
+      const hasRealWord = /[A-Za-zÀ-ÿ0-9]{3,}/.test(cleaned);
+      if (!hasRealWord || nonSpace.length === 0 || alnum.length / nonSpace.length < 0.65) {
+        return '';
+      }
+      return cleaned.slice(0, 450);
     } catch {
       return '';
     }
@@ -1069,67 +1080,29 @@ export default function App() {
               Aller sur {bestOffer.merchant} <ExternalLink size={15} />
             </a>
           </div>
-
-          {totalPages > 1 && (
-            <nav className="pagination-wrap" aria-label="Pagination des résultats">
-              <div className="pagination-bar">
-                <button
-                  type="button"
-                  className="pagination-nav"
-                  disabled={currentPage === 1}
-                  onClick={() => handlePageChange(currentPage - 1)}
-                >
-                  <ChevronLeft size={15} /> Précédent
-                </button>
-
-                {getPaginationItems(currentPage, totalPages).map((item, i) =>
-                  item === 'ellipsis' ? (
-                    <span key={`ell-${i}`} className="pagination-ellipsis">
-                      …
-                    </span>
-                  ) : (
-                    <button
-                      key={`page-${item}`}
-                      type="button"
-                      className={`pagination-page ${currentPage === item ? 'active' : ''}`}
-                      onClick={() => handlePageChange(item)}
-                    >
-                      {item}
-                    </button>
-                  )
-                )}
-
-                <button
-                  type="button"
-                  className="pagination-nav"
-                  disabled={currentPage === totalPages}
-                  onClick={() => handlePageChange(currentPage + 1)}
-                >
-                  Suivant <ChevronRight size={15} />
-                </button>
-              </div>
-            </nav>
-          )}
         </section>
       )}
 
       {/* COMPARATIF TRIÉ PAR ORDRE CROISSANT */}
       {data && (
         <section ref={comparatifSectionRef}>
-          {data.errors && data.errors.length > 0 && (
-            <div
-              className="demo-banner"
-              style={{
-                marginBottom: 14,
-                background: 'rgba(245, 158, 11, 0.12)',
-                borderColor: 'rgba(245, 158, 11, 0.35)',
-                color: '#fde68a',
-                fontSize: '0.8rem',
-              }}
-            >
-              <span>⚠️ Source partiellement indisponible : {data.errors[0]}</span>
-            </div>
-          )}
+          {data.errors &&
+            data.errors.length > 0 &&
+            (data.offers.length === 0 ||
+              data.errors.some((e) => /401|403|invalid api key/i.test(e))) && (
+              <div
+                className="demo-banner"
+                style={{
+                  marginBottom: 14,
+                  background: 'rgba(245, 158, 11, 0.12)',
+                  borderColor: 'rgba(245, 158, 11, 0.35)',
+                  color: '#fde68a',
+                  fontSize: '0.8rem',
+                }}
+              >
+                <span>⚠️ Source partiellement indisponible : {data.errors[0]}</span>
+              </div>
+            )}
 
           <div className="section-header">
             <h2 className="section-title">
