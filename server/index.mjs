@@ -1,4 +1,5 @@
 import http from 'node:http';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -119,6 +120,27 @@ const server = http.createServer(async (req, res) => {
       merchantsCount: MERCHANTS.length,
     });
     return;
+  }
+
+  if (url.pathname === '/api/ebay/deletion') {
+    if (req.method === 'GET') {
+      const challengeCode = url.searchParams.get('challenge_code') || '';
+      const verificationToken =
+        process.env.EBAY_VERIFICATION_TOKEN || 'lm_marquet_ebay_verify_token_2026_ch';
+      const proto = String(req.headers['x-forwarded-proto'] || 'https').split(',')[0].trim();
+      const host = String(req.headers['x-forwarded-host'] || req.headers.host || 'localhost:3005');
+      const endpoint = process.env.EBAY_DELETION_ENDPOINT || `${proto}://${host}/api/ebay/deletion`;
+      const hash = crypto
+        .createHash('sha256')
+        .update(`${challengeCode}${verificationToken}${endpoint}`)
+        .digest('hex');
+      sendJson(res, 200, { challengeResponse: hash });
+      return;
+    }
+    if (req.method === 'POST') {
+      sendJson(res, 200, { ok: true });
+      return;
+    }
   }
 
   if (req.method === 'POST' && url.pathname === '/api/ai/analyze') {

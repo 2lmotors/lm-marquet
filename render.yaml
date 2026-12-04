@@ -18,6 +18,8 @@ services:
         sync: false
       - key: EBAY_CLIENT_SECRET
         sync: false
+      - key: EBAY_VERIFICATION_TOKEN
+        value: lm_marquet_ebay_verify_token_2026_ch
       - key: ALIEXPRESS_APP_KEY
         sync: false
       - key: ALIEXPRESS_APP_SECRET
