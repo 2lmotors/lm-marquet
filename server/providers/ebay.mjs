@@ -62,7 +62,7 @@ export async function searchEbayOffers({ query, countries, clientId, clientSecre
 
   const settled = await Promise.allSettled(
     targets.map(async (m) => {
-      const url = `https://api.ebay.com/buy/browse/v1/item_summary/search?q=${encodeURIComponent(query)}&limit=10`;
+      const url = `https://api.ebay.com/buy/browse/v1/item_summary/search?q=${encodeURIComponent(query)}&limit=6`;
       const res = await fetch(url, {
         headers: {
           Authorization: `Bearer ${token}`,

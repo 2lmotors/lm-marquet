@@ -257,19 +257,43 @@ const server = http.createServer(async (req, res) => {
       let offers = hasAnyLiveSource ? liveCombined : serpRes.offers;
       const errors = [...serpRes.errors, ...ebayRes.errors, ...aliRes.errors];
 
+      // Déduplique les annonces identiques multi-pays (même itemId eBay ou même marchand + titre + prix)
+      const dedupedMap = new Map();
+      for (const offer of offers) {
+        const ebayItemMatch = String(offer.id || '').match(/^ebay-[A-Z]{2}-(.+)$/);
+        const normTitle = String(offer.title || '')
+          .toLowerCase()
+          .replace(/\s+/g, ' ')
+          .trim()
+          .slice(0, 72);
+        const normMerchant = String(offer.merchant || '')
+          .replace(/\s*\([A-Z]{2}\)\s*$/, '')
+          .toLowerCase()
+          .trim();
+        const key = ebayItemMatch
+          ? `ebay:${ebayItemMatch[1]}`
+          : `${normMerchant}|${normTitle}|${Math.round((offer.priceChf || 0) * 10)}`;
+
+        const existing = dedupedMap.get(key);
+        if (!existing || offer.totalChf < existing.totalChf) {
+          dedupedMap.set(key, offer);
+        }
+      }
+      offers = Array.from(dedupedMap.values());
+
       if (promoOnly) {
         offers = offers.filter((o) => o.isPromo);
       }
 
       if (sort === 'price_asc') {
-        offers.sort((a, b) => a.priceChf - b.priceChf);
+        offers.sort((a, b) => a.priceChf - b.priceChf || a.totalChf - b.totalChf);
       } else if (sort === 'discount_desc') {
         offers.sort((a, b) => b.discountPct - a.discountPct || a.totalChf - b.totalChf);
       } else if (sort === 'rating_desc') {
         offers.sort((a, b) => (b.rating ?? 0) - (a.rating ?? 0) || a.totalChf - b.totalChf);
       } else {
         // Défaut : prix final rendu en Suisse croissant
-        offers.sort((a, b) => a.totalChf - b.totalChf);
+        offers.sort((a, b) => a.totalChf - b.totalChf || a.priceChf - b.priceChf);
       }
 
       sendJson(res, 200, {

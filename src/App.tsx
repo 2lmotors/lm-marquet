@@ -8,6 +8,8 @@ import {
   Bot,
   Camera,
   Check,
+  ChevronLeft,
+  ChevronRight,
   ExternalLink,
   Flame,
   Globe,
@@ -73,6 +75,20 @@ const HISTORY_STORAGE_KEY = 'lm_marquet_history_v1';
 const SAVED_STORAGE_KEY = 'lm_marquet_saved_v1';
 const API_KEY_STORAGE_KEY = 'lm_marquet_serpapi_key_v1';
 const GEMINI_KEY_STORAGE_KEY = 'lm_marquet_gemini_key_v1';
+const PAGE_SIZE = 20;
+
+function getPaginationItems(currentPage: number, totalPages: number): (number | 'ellipsis')[] {
+  if (totalPages <= 7) {
+    return Array.from({ length: totalPages }, (_, i) => i + 1);
+  }
+  if (currentPage <= 3) {
+    return [1, 2, 3, 4, 'ellipsis', totalPages];
+  }
+  if (currentPage >= totalPages - 2) {
+    return [1, 'ellipsis', totalPages - 3, totalPages - 2, totalPages - 1, totalPages];
+  }
+  return [1, 'ellipsis', currentPage - 1, currentPage, currentPage + 1, 'ellipsis', totalPages];
+}
 
 export default function App() {
   const [query, setQuery] = useState('');
@@ -94,6 +110,7 @@ export default function App() {
   const [baseMerchants, setBaseMerchants] = useState<DirectMerchantLink[]>([]);
   const [fxInfo, setFxInfo] = useState<ExchangeRates | null>(null);
   const [serverLive, setServerLive] = useState<boolean>(false);
+  const [currentPage, setCurrentPage] = useState<number>(1);
 
   const [history, setHistory] = useState<string[]>(() => {
     try {
@@ -142,6 +159,7 @@ export default function App() {
 
   const searchInputRef = useRef<HTMLInputElement>(null);
   const searchSectionRef = useRef<HTMLElement>(null);
+  const comparatifSectionRef = useRef<HTMLElement>(null);
   const directSectionRef = useRef<HTMLElement>(null);
   const quickCameraInputRef = useRef<HTMLInputElement>(null);
   const speechRecRef = useRef<{ stop: () => void } | null>(null);
@@ -162,6 +180,7 @@ export default function App() {
     setPastComparisons(rest);
     setQuery(previous.query);
     setData(previous);
+    setCurrentPage(1);
     setError(null);
   };
 
@@ -169,6 +188,7 @@ export default function App() {
     pushToPastComparisons(data);
     setQuery('');
     setData(null);
+    setCurrentPage(1);
     setError(null);
     searchInputRef.current?.focus();
   };
@@ -179,6 +199,7 @@ export default function App() {
     localStorage.removeItem(HISTORY_STORAGE_KEY);
     setQuery('');
     setData(null);
+    setCurrentPage(1);
     setError(null);
     searchInputRef.current?.focus();
   };
@@ -229,6 +250,7 @@ export default function App() {
         throw new Error(json.error || 'Impossible de lancer la recherche.');
       }
       setData(json);
+      setCurrentPage(1);
       setFxInfo(json.fx);
 
       setHistory((prev) => {
@@ -312,6 +334,22 @@ export default function App() {
   };
 
   const bestOffer = useMemo(() => (data?.offers.length ? data.offers[0] : null), [data]);
+  const totalPages = useMemo(
+    () => (data ? Math.max(1, Math.ceil(data.offers.length / PAGE_SIZE)) : 1),
+    [data]
+  );
+  const paginatedOffers = useMemo(() => {
+    if (!data) return [];
+    const start = (currentPage - 1) * PAGE_SIZE;
+    return data.offers.slice(start, start + PAGE_SIZE);
+  }, [data, currentPage]);
+
+  const handlePageChange = (page: number) => {
+    const safePage = Math.max(1, Math.min(totalPages, page));
+    if (safePage === currentPage) return;
+    setCurrentPage(safePage);
+    comparatifSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
 
   const activeMerchants = useMemo(
     () => (data ? data.directMerchantLinks : baseMerchants),
@@ -1031,16 +1069,72 @@ export default function App() {
               Aller sur {bestOffer.merchant} <ExternalLink size={15} />
             </a>
           </div>
+
+          {totalPages > 1 && (
+            <nav className="pagination-wrap" aria-label="Pagination des résultats">
+              <div className="pagination-bar">
+                <button
+                  type="button"
+                  className="pagination-nav"
+                  disabled={currentPage === 1}
+                  onClick={() => handlePageChange(currentPage - 1)}
+                >
+                  <ChevronLeft size={15} /> Précédent
+                </button>
+
+                {getPaginationItems(currentPage, totalPages).map((item, i) =>
+                  item === 'ellipsis' ? (
+                    <span key={`ell-${i}`} className="pagination-ellipsis">
+                      …
+                    </span>
+                  ) : (
+                    <button
+                      key={`page-${item}`}
+                      type="button"
+                      className={`pagination-page ${currentPage === item ? 'active' : ''}`}
+                      onClick={() => handlePageChange(item)}
+                    >
+                      {item}
+                    </button>
+                  )
+                )}
+
+                <button
+                  type="button"
+                  className="pagination-nav"
+                  disabled={currentPage === totalPages}
+                  onClick={() => handlePageChange(currentPage + 1)}
+                >
+                  Suivant <ChevronRight size={15} />
+                </button>
+              </div>
+            </nav>
+          )}
         </section>
       )}
 
       {/* COMPARATIF TRIÉ PAR ORDRE CROISSANT */}
       {data && (
-        <section>
+        <section ref={comparatifSectionRef}>
+          {data.errors && data.errors.length > 0 && (
+            <div
+              className="demo-banner"
+              style={{
+                marginBottom: 14,
+                background: 'rgba(245, 158, 11, 0.12)',
+                borderColor: 'rgba(245, 158, 11, 0.35)',
+                color: '#fde68a',
+                fontSize: '0.8rem',
+              }}
+            >
+              <span>⚠️ Source partiellement indisponible : {data.errors[0]}</span>
+            </div>
+          )}
+
           <div className="section-header">
             <h2 className="section-title">
               <ArrowDownWideNarrow size={19} color="#38bdf8" />
-              Comparatif des Prix ({data.count} offres triées)
+              Comparatif des Prix ({data.count} offres triées • Page {currentPage}/{totalPages})
             </h2>
             <span style={{ fontSize: '0.78rem', color: 'var(--muted)' }}>
               Inclut estimation port + TVA Suisse (8.1 % au-dessus de la franchise)
@@ -1048,11 +1142,12 @@ export default function App() {
           </div>
 
           <div className="offers-list">
-            {data.offers.map((offer, idx) => {
+            {paginatedOffers.map((offer, idx) => {
+              const globalRank = (currentPage - 1) * PAGE_SIZE + idx + 1;
               const isSaved = savedOffers.some((s) => s.id === offer.id);
               return (
                 <div key={offer.id} className="offer-row">
-                  <div className={`rank-badge ${idx === 0 ? 'top-1' : ''}`}>#{idx + 1}</div>
+                  <div className={`rank-badge ${globalRank === 1 ? 'top-1' : ''}`}>#{globalRank}</div>
 
                   <div className="offer-thumb" style={{ width: 60, height: 60 }}>
                     {offer.thumbnail ? (
@@ -1106,7 +1201,7 @@ export default function App() {
                         {formatMoney(offer.oldPriceChf)}
                       </div>
                     )}
-                    <div style={{ fontSize: '1.15rem', fontWeight: 900, color: idx === 0 ? '#34d399' : '#f8fafc' }}>
+                    <div style={{ fontSize: '1.15rem', fontWeight: 900, color: globalRank === 1 ? '#34d399' : '#f8fafc' }}>
                       {formatMoney(offer.totalChf)}
                     </div>
                     <div style={{ fontSize: '0.7rem', color: 'var(--muted)' }}>total rendu CH</div>
@@ -1134,6 +1229,47 @@ export default function App() {
               );
             })}
           </div>
+
+          {totalPages > 1 && (
+            <nav className="pagination-wrap" aria-label="Pagination des résultats">
+              <div className="pagination-bar">
+                <button
+                  type="button"
+                  className="pagination-nav"
+                  disabled={currentPage === 1}
+                  onClick={() => handlePageChange(currentPage - 1)}
+                >
+                  <ChevronLeft size={15} /> Précédent
+                </button>
+
+                {getPaginationItems(currentPage, totalPages).map((item, i) =>
+                  item === 'ellipsis' ? (
+                    <span key={`ell-${i}`} className="pagination-ellipsis">
+                      …
+                    </span>
+                  ) : (
+                    <button
+                      key={`page-${item}`}
+                      type="button"
+                      className={`pagination-page ${currentPage === item ? 'active' : ''}`}
+                      onClick={() => handlePageChange(item)}
+                    >
+                      {item}
+                    </button>
+                  )
+                )}
+
+                <button
+                  type="button"
+                  className="pagination-nav"
+                  disabled={currentPage === totalPages}
+                  onClick={() => handlePageChange(currentPage + 1)}
+                >
+                  Suivant <ChevronRight size={15} />
+                </button>
+              </div>
+            </nav>
+          )}
         </section>
       )}
 
@@ -1194,6 +1330,47 @@ export default function App() {
               </a>
             ))}
           </div>
+
+          {totalPages > 1 && (
+            <nav className="pagination-wrap" aria-label="Pagination des résultats">
+              <div className="pagination-bar">
+                <button
+                  type="button"
+                  className="pagination-nav"
+                  disabled={currentPage === 1}
+                  onClick={() => handlePageChange(currentPage - 1)}
+                >
+                  <ChevronLeft size={15} /> Précédent
+                </button>
+
+                {getPaginationItems(currentPage, totalPages).map((item, i) =>
+                  item === 'ellipsis' ? (
+                    <span key={`ell-${i}`} className="pagination-ellipsis">
+                      …
+                    </span>
+                  ) : (
+                    <button
+                      key={`page-${item}`}
+                      type="button"
+                      className={`pagination-page ${currentPage === item ? 'active' : ''}`}
+                      onClick={() => handlePageChange(item)}
+                    >
+                      {item}
+                    </button>
+                  )
+                )}
+
+                <button
+                  type="button"
+                  className="pagination-nav"
+                  disabled={currentPage === totalPages}
+                  onClick={() => handlePageChange(currentPage + 1)}
+                >
+                  Suivant <ChevronRight size={15} />
+                </button>
+              </div>
+            </nav>
+          )}
         </section>
       )}
 
