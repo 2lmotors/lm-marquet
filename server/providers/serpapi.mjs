@@ -13,7 +13,14 @@ function buildOfferGoUrl({ token, merchant, title, countryCode }) {
   return `/api/go?${params.toString()}`;
 }
 
-export async function resolveDirectOfferUrl({ token, merchant, title, country, apiKey }) {
+export async function resolveDirectOfferUrl({
+  token,
+  merchant,
+  title,
+  country,
+  apiKey,
+  serperKey = '',
+}) {
   const cleanMerchant = String(merchant || '').trim();
   const cleanTitle = String(title || '').trim();
   const mLower = cleanMerchant.toLowerCase();
@@ -66,19 +73,83 @@ export async function resolveDirectOfferUrl({ token, merchant, title, country, a
     }
   }
 
-  // 2. Fallback vers un connecteur direct connu (ex: galaxus.ch, amazon.fr, ricardo.ch, etc.)
+  // 2. Résolution directe via Serper.dev Web Search si une clé Serper est disponible
+  if (serperKey && cleanTitle) {
+    const cacheKey = `serper-go:${country || 'CH'}:${mLower}:${cleanTitle.toLowerCase()}`;
+    const cached = IMMERSIVE_CACHE.get(cacheKey);
+    if (cached && Date.now() - cached.ts < 60 * 60 * 1000) {
+      return cached.url;
+    }
+
+    try {
+      const countryObj = COUNTRIES.find((c) => c.code === country) || COUNTRIES[0];
+      const merchantClean = cleanMerchant.replace(/^ebay\s*[-:]\s*/i, 'ebay ');
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 8000);
+      const res = await fetch('https://google.serper.dev/search', {
+        method: 'POST',
+        signal: controller.signal,
+        headers: {
+          'X-API-KEY': serperKey,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          q: `${cleanTitle} ${merchantClean}`.trim(),
+          gl: countryObj.googleGl,
+          hl: countryObj.hl,
+          num: 6,
+        }),
+      });
+      clearTimeout(timer);
+
+      if (res.ok) {
+        const data = await res.json();
+        const organic = Array.isArray(data.organic) ? data.organic : [];
+        const merchantWords = mLower
+          .replace(/[^a-z0-9]/g, ' ')
+          .split(/\s+/)
+          .filter((w) => w.length >= 3);
+        const valid = organic.filter(
+          (o) => o?.link && !String(o.link).includes('google.') && !String(o.link).includes('youtube.')
+        );
+        const exactMatch = valid.find((o) => {
+          const hay = `${o.link} ${o.title || ''}`.toLowerCase();
+          return merchantWords.some((w) => hay.includes(w));
+        });
+        const chosen = exactMatch?.link || valid[0]?.link;
+        if (chosen) {
+          IMMERSIVE_CACHE.set(cacheKey, { ts: Date.now(), url: chosen });
+          return chosen;
+        }
+      }
+    } catch {
+      // Poursuit vers les fallbacks connus
+    }
+  }
+
+  // 3. Fallback vers un connecteur direct connu (ex: galaxus.ch, amazon.fr, ebay, ricardo.ch, etc.)
   if (mLower) {
-    const knownMerchant = MERCHANTS.find((m) => {
-      const mName = m.name.toLowerCase().replace(/\.(ch|fr|de|com|eu|io|at)$/, '');
-      const sameCountry = !country || m.country === country || m.country === 'GLOBAL';
-      return sameCountry && (mLower.includes(mName) || mName.includes(mLower));
-    });
+    const knownMerchant =
+      MERCHANTS.find((m) => {
+        const mName = m.name.toLowerCase().replace(/\.(ch|fr|de|com|eu|io|at)$/, '');
+        const sameCountry = !country || m.country === country || m.country === 'GLOBAL';
+        return sameCountry && (mLower.includes(mName) || mName.includes(mLower));
+      }) ||
+      MERCHANTS.find((m) => {
+        const mName = m.name.toLowerCase().replace(/\.(ch|fr|de|com|eu|io|at)$/, '');
+        return mName.length >= 4 && (mLower.includes(mName) || mName.includes(mLower));
+      });
     if (knownMerchant) {
       return knownMerchant.url(cleanTitle);
     }
   }
 
-  // 3. Dernier recours : recherche Google standard ciblée (jamais la modale ibp=oshop cassée)
+  // 4. Si le nom du marchand est déjà un nom de domaine (ex: galaxus.ch, etoh24.de)
+  if (/^[a-z0-9.-]+\.[a-z]{2,}$/i.test(cleanMerchant)) {
+    return `https://${cleanMerchant}`;
+  }
+
+  // 5. Dernier recours : recherche Google standard ciblée
   return `https://www.google.com/search?q=${encodeURIComponent(`${cleanTitle} ${cleanMerchant}`.trim())}`;
 }
 

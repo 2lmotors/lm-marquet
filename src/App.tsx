@@ -457,6 +457,46 @@ export default function App() {
     return `${chfAmount.toFixed(2)} CHF`;
   };
 
+  const handleOpenOfferLink = async (
+    e: React.MouseEvent<HTMLAnchorElement>,
+    offer: ProductOffer
+  ) => {
+    if (!offer.link.startsWith('/api/go') || (!serperKey.trim() && !serpApiKey.trim())) {
+      return;
+    }
+    e.preventDefault();
+    const popup = window.open('', '_blank');
+    try {
+      const qs = new URLSearchParams(offer.link.split('?')[1] || '');
+      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+      if (serpApiKey.trim()) headers['x-serpapi-key'] = serpApiKey.trim();
+      if (serperKey.trim()) headers['x-serper-key'] = serperKey.trim();
+      const res = await fetch('/api/resolve-offer', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          token: qs.get('token') || '',
+          merchant: qs.get('merchant') || offer.merchant,
+          title: qs.get('title') || offer.title,
+          country: qs.get('country') || offer.country,
+        }),
+      });
+      const json = (await res.json()) as { url?: string };
+      const target = json?.url || offer.link;
+      if (popup) {
+        popup.location.replace(target);
+      } else {
+        window.open(target, '_blank', 'noopener,noreferrer');
+      }
+    } catch {
+      if (popup) {
+        popup.location.replace(offer.link);
+      } else {
+        window.open(offer.link, '_blank', 'noopener,noreferrer');
+      }
+    }
+  };
+
   const toggleSaveOffer = (offer: ProductOffer) => {
     setSavedOffers((prev) => {
       const exists = prev.some((o) => o.id === offer.id);
@@ -1259,6 +1299,7 @@ export default function App() {
                       target="_blank"
                       rel="noopener noreferrer"
                       className="btn btn-active"
+                      onClick={(e) => void handleOpenOfferLink(e, offer)}
                     >
                       Ouvrir <ExternalLink size={14} />
                     </a>
@@ -1341,6 +1382,7 @@ export default function App() {
                 rel="noopener noreferrer"
                 className="btn btn-primary"
                 style={{ padding: '10px 16px' }}
+                onClick={(e) => void handleOpenOfferLink(e, photoMatch.offer)}
               >
                 Aller sur {photoMatch.offer.merchant} <ExternalLink size={15} />
               </a>
@@ -1415,6 +1457,7 @@ export default function App() {
               rel="noopener noreferrer"
               className="btn btn-primary"
               style={{ padding: '10px 18px' }}
+              onClick={(e) => void handleOpenOfferLink(e, bestOffer)}
             >
               Aller sur {bestOffer.merchant} <ExternalLink size={15} />
             </a>
@@ -1568,6 +1611,7 @@ export default function App() {
                       target="_blank"
                       rel="noopener noreferrer"
                       className="btn btn-active"
+                      onClick={(e) => void handleOpenOfferLink(e, offer)}
                     >
                       Voir l’offre <ExternalLink size={14} />
                     </a>

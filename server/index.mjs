@@ -212,6 +212,7 @@ const server = http.createServer(async (req, res) => {
     const title = url.searchParams.get('title') || '';
     const country = url.searchParams.get('country') || 'CH';
     const apiKey = process.env.SERPAPI_KEY || '';
+    const serperKey = process.env.SERPER_API_KEY || '';
 
     const targetUrl = await resolveDirectOfferUrl({
       token,
@@ -219,9 +220,32 @@ const server = http.createServer(async (req, res) => {
       title,
       country,
       apiKey,
+      serperKey,
     });
     res.writeHead(302, { Location: targetUrl });
     res.end();
+    return;
+  }
+
+  if (req.method === 'POST' && url.pathname === '/api/resolve-offer') {
+    try {
+      const body = await readJsonBody(req);
+      const apiKey =
+        String(req.headers['x-serpapi-key'] || '').trim() || process.env.SERPAPI_KEY || '';
+      const serperKey =
+        String(req.headers['x-serper-key'] || '').trim() || process.env.SERPER_API_KEY || '';
+      const targetUrl = await resolveDirectOfferUrl({
+        token: body.token || '',
+        merchant: body.merchant || '',
+        title: body.title || '',
+        country: body.country || 'CH',
+        apiKey,
+        serperKey,
+      });
+      sendJson(res, 200, { url: targetUrl });
+    } catch {
+      sendJson(res, 500, { error: 'Impossible de résoudre le lien marchand.' });
+    }
     return;
   }
 

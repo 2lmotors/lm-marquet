@@ -79,10 +79,32 @@ async function queryCountrySerperShopping({ query, country, apiKey, rates }) {
         country: country.code,
       });
 
-      const directLink =
-        item.link && !String(item.link).includes('google.com/search')
-          ? item.link
-          : `https://www.google.com/search?q=${encodeURIComponent(`${item.title || query} ${item.source || ''}`.trim())}`;
+      let directLink = null;
+      if (item.link) {
+        try {
+          const parsedUrl = new URL(String(item.link));
+          const embeddedTarget =
+            parsedUrl.searchParams.get('url') || parsedUrl.searchParams.get('q');
+          if (embeddedTarget && /^https?:\/\//i.test(embeddedTarget) && !embeddedTarget.includes('google.')) {
+            directLink = embeddedTarget;
+          } else if (!parsedUrl.hostname.includes('google.')) {
+            directLink = String(item.link);
+          }
+        } catch {
+          if (!String(item.link).includes('google.')) {
+            directLink = String(item.link);
+          }
+        }
+      }
+
+      if (!directLink) {
+        const goParams = new URLSearchParams({
+          merchant: item.source || 'Marchand',
+          title: item.title || query,
+          country: country.code,
+        });
+        directLink = `/api/go?${goParams.toString()}`;
+      }
 
       return {
         id: `serper-${country.code}-${item.position ?? idx}-${String(item.source || 'shop').slice(0, 12)}`,
