@@ -1581,9 +1581,19 @@ export default function App() {
               <strong>Autriche (AT)</strong> afin de récupérer les vrais prix et promotions d’Amazon, AliExpress, Galaxus, Digitec, Brack, Fnac, MediaMarkt, etc.
             </p>
             <form onSubmit={handleSaveApiKey} style={{ display: 'grid', gap: 12 }}>
-              <label style={{ fontSize: '0.78rem', color: '#34d399', fontWeight: 700 }}>
-                Clé Serper.dev (Recommandée — 2 500 recherches Google Shopping gratuites sur serper.dev)
-              </label>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                <label style={{ fontSize: '0.78rem', color: '#34d399', fontWeight: 700 }}>
+                  Clé Serper.dev (2 500 recherches gratuites)
+                </label>
+                <a
+                  href="https://serper.dev/api-key"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  style={{ fontSize: '0.75rem', color: '#38bdf8', textDecoration: 'none', display: 'inline-flex', alignItems: 'center', gap: 4, fontWeight: 600 }}
+                >
+                  Créer une clé Serper.dev <ExternalLink size={12} />
+                </a>
+              </div>
               <input
                 type="password"
                 className="search-input"
@@ -1592,9 +1602,19 @@ export default function App() {
                 onChange={(e) => setSerperDraft(e.target.value)}
                 placeholder="Collez votre clé Serper.dev ici (utilisée automatiquement si SerpApi est épuisé)"
               />
-              <label style={{ fontSize: '0.78rem', color: '#cbd5e1', fontWeight: 700 }}>
-                Clé SerpApi (Prix Google Shopping Live CH / FR / DE / IT / AT)
-              </label>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                <label style={{ fontSize: '0.78rem', color: '#cbd5e1', fontWeight: 700 }}>
+                  Clé SerpApi (Google Shopping Live)
+                </label>
+                <a
+                  href="https://serpapi.com/manage-api-key"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  style={{ fontSize: '0.75rem', color: '#38bdf8', textDecoration: 'none', display: 'inline-flex', alignItems: 'center', gap: 4, fontWeight: 600 }}
+                >
+                  Créer / voir ma clé SerpApi <ExternalLink size={12} />
+                </a>
+              </div>
               <input
                 type="password"
                 className="search-input"
@@ -1603,9 +1623,19 @@ export default function App() {
                 onChange={(e) => setKeyDraft(e.target.value)}
                 placeholder="Collez votre clé SerpApi ici (ou laissez vide pour le mode démo)"
               />
-              <label style={{ fontSize: '0.78rem', color: '#c084fc', fontWeight: 700, marginTop: 4 }}>
-                Clé Gemini Vision (Optionnelle — Reconnaissance visuelle d’objets sans texte sur photo)
-              </label>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginTop: 4 }}>
+                <label style={{ fontSize: '0.78rem', color: '#c084fc', fontWeight: 700 }}>
+                  Clé Gemini Vision (Optionnelle — Photo IA)
+                </label>
+                <a
+                  href="https://aistudio.google.com/apikey"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  style={{ fontSize: '0.75rem', color: '#c084fc', textDecoration: 'none', display: 'inline-flex', alignItems: 'center', gap: 4, fontWeight: 600 }}
+                >
+                  Créer une clé Gemini <ExternalLink size={12} />
+                </a>
+              </div>
               <input
                 type="password"
                 className="search-input"
@@ -1614,6 +1644,44 @@ export default function App() {
                 onChange={(e) => setGeminiDraft(e.target.value)}
                 placeholder="Collez votre clé Google Gemini AI Studio (optionnel)"
               />
+              <div
+                style={{
+                  fontSize: '0.74rem',
+                  color: '#94a3b8',
+                  display: 'flex',
+                  gap: 12,
+                  flexWrap: 'wrap',
+                  alignItems: 'center',
+                  paddingTop: 4,
+                  borderTop: '1px solid rgba(148, 163, 184, 0.15)',
+                }}
+              >
+                <span>Autres portails API (serveur) :</span>
+                <a
+                  href="https://developer.ebay.com/my/keys"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  style={{ color: '#7dd3fc', textDecoration: 'none', display: 'inline-flex', alignItems: 'center', gap: 3 }}
+                >
+                  eBay Developers <ExternalLink size={11} />
+                </a>
+                <a
+                  href="https://openservice.aliexpress.com/"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  style={{ color: '#7dd3fc', textDecoration: 'none', display: 'inline-flex', alignItems: 'center', gap: 3 }}
+                >
+                  AliExpress Open Platform <ExternalLink size={11} />
+                </a>
+                <a
+                  href="https://platform.openai.com/api-keys"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  style={{ color: '#7dd3fc', textDecoration: 'none', display: 'inline-flex', alignItems: 'center', gap: 3 }}
+                >
+                  OpenAI Keys <ExternalLink size={11} />
+                </a>
+              </div>
               <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
                 <button
                   type="button"
