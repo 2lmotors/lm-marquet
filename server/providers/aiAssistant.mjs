@@ -102,17 +102,16 @@ async function callGemini({ prompt, imageBase64, mimeType, apiKey }) {
 
   const candidateModels = [
     'gemini-flash-lite-latest',
+    'gemini-flash-latest',
     'gemini-3-flash-preview',
     'gemini-3.8-flash',
-    'gemini-flash-latest',
-    'gemini-2.5-flash',
   ];
 
   let lastErr = 'Gemini indisponible';
   for (const model of candidateModels) {
     try {
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 6500);
+      const timer = setTimeout(() => controller.abort(), 15000);
       const res = await fetch(
         `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`,
         {
